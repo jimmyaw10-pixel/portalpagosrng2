@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { categoryLabel, type DeclineExplanation } from "@/lib/decline";
+import { categoryLabel, codeLabel, type DeclineExplanation } from "@/lib/decline";
 import { formatCopFromCents, statusLabel } from "@/lib/format";
 
 type TxView = {
@@ -158,7 +158,7 @@ export function ResultClient({
           </div>
           {reason?.code ? (
             <div>
-              <span>Código del banco</span>
+              <span>{codeLabel(reason.code)}</span>
               <b>{reason.code}</b>
             </div>
           ) : null}

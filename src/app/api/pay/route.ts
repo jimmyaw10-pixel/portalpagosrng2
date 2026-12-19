@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { explainTransaction } from "@/lib/decline";
 import { pesosToCents } from "@/lib/format";
+import { saveHistory, sanitizeOperatorId } from "@/lib/store";
 import {
   FIRMA_HELP,
   createCardTransaction,
@@ -11,7 +12,7 @@ import {
   getWompiConfig,
   tokenizeCard,
 } from "@/lib/wompi";
-import type { LegalIdType } from "@/types/wompi";
+import type { LegalIdType, PaymentRecord, WompiStatus } from "@/types/wompi";
 
 const MIN_PESOS = 1500;
 const LEGAL_ID_TYPES: LegalIdType[] = [
@@ -35,6 +36,47 @@ function clientIp(request: Request) {
 }
 
 export async function POST(request: Request) {
+  let snapshot: {
+    amountInCents: number;
+    fullName: string;
+    email: string;
+    phone: string;
+    legalId: string;
+    legalIdType: LegalIdType;
+    performedBy: string;
+    reference: string;
+    createdAt: string;
+  } | null = null;
+
+  async function remember(partial: Partial<PaymentRecord> & { status: WompiStatus }) {
+    if (!snapshot) return;
+    await saveHistory({
+      reference: snapshot.reference,
+      amountInCents: snapshot.amountInCents,
+      currency: "COP",
+      description: "Cobro con tarjeta",
+      operation: "Cobro con tarjeta",
+      customer: {
+        fullName: snapshot.fullName,
+        email: snapshot.email,
+        phone: snapshot.phone,
+        legalId: snapshot.legalId,
+        legalIdType: snapshot.legalIdType,
+      },
+      status: partial.status,
+      transactionId: partial.transactionId,
+      paymentMethodType: "CARD",
+      statusMessage: partial.statusMessage,
+      declineTitle: partial.declineTitle,
+      declineDetail: partial.declineDetail,
+      declineCategory: partial.declineCategory,
+      declineCode: partial.declineCode ?? null,
+      performedBy: snapshot.performedBy,
+      createdAt: snapshot.createdAt,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+
   try {
     const body = (await request.json()) as {
       amountPesos?: number;
@@ -49,6 +91,7 @@ export async function POST(request: Request) {
       expYear?: string;
       installments?: number;
       acceptedTerms?: boolean;
+      performedBy?: string;
     };
 
     const amountPesos = Number(body.amountPesos);
@@ -64,6 +107,7 @@ export async function POST(request: Request) {
     const expMonth = String(body.expMonth ?? "").padStart(2, "0");
     const expYear = String(body.expYear ?? "").replace(/\D/g, "").slice(-2);
     const installments = Number(body.installments ?? 1);
+    const performedBy = sanitizeOperatorId(body.performedBy);
 
     if (!body.acceptedTerms) {
       return NextResponse.json(
@@ -102,9 +146,26 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Cuotas inválidas." }, { status: 400 });
     }
 
+    snapshot = {
+      amountInCents: Math.trunc(pesosToCents(amountPesos)),
+      fullName,
+      email,
+      phone,
+      legalId,
+      legalIdType,
+      performedBy,
+      reference: createReference(),
+      createdAt: new Date().toISOString(),
+    };
+
     const { integritySecret } = getWompiConfig();
     const acceptance = await getAcceptance();
     if (!acceptance.acceptanceToken || !acceptance.acceptPersonalAuth) {
+      await remember({
+        status: "ERROR",
+        declineTitle: "Wompi no devolvió los tokens de aceptación.",
+        declineCategory: "otro",
+      });
       return NextResponse.json(
         { error: "Wompi no devolvió los tokens de aceptación." },
         { status: 502 },
@@ -119,18 +180,16 @@ export async function POST(request: Request) {
       card_holder: fullName,
     });
 
-    const amountInCents = Math.trunc(pesosToCents(amountPesos));
-    const reference = createReference();
     const integrity = createIntegritySignature(
-      reference,
-      amountInCents,
+      snapshot.reference,
+      snapshot.amountInCents,
       "COP",
       integritySecret,
     );
 
     let transaction = await createCardTransaction({
-      amountInCents,
-      reference,
+      amountInCents: snapshot.amountInCents,
+      reference: snapshot.reference,
       integrity,
       customerEmail: email,
       token,
@@ -145,6 +204,12 @@ export async function POST(request: Request) {
     });
 
     if (!transaction) {
+      await remember({
+        status: "ERROR",
+        declineTitle: "Wompi no creó la transacción.",
+        declineDetail: "No hubo respuesta de cobro.",
+        declineCategory: "otro",
+      });
       return NextResponse.json({ error: "Wompi no creó la transacción." }, { status: 502 });
     }
 
@@ -159,6 +224,17 @@ export async function POST(request: Request) {
       }
     }
 
+    const reason = explainTransaction(transaction);
+    await remember({
+      status: transaction.status,
+      transactionId: transaction.id,
+      statusMessage: transaction.status_message,
+      declineTitle: reason.title,
+      declineDetail: reason.detail,
+      declineCategory: reason.category,
+      declineCode: reason.code,
+    });
+
     return NextResponse.json({
       id: transaction.id,
       reference: transaction.reference,
@@ -167,12 +243,19 @@ export async function POST(request: Request) {
       amountInCents: transaction.amount_in_cents,
       brand: transaction.payment_method?.extra?.brand ?? null,
       lastFour: transaction.payment_method?.extra?.last_four ?? null,
-      reason: explainTransaction(transaction),
+      performedBy,
+      reason,
     });
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "No se pudo procesar el pago.";
     const firma = /firma/i.test(message);
+    await remember({
+      status: "ERROR",
+      declineTitle: firma ? "Firma de integridad rechazada" : "Error al cobrar",
+      declineDetail: firma ? FIRMA_HELP : message,
+      declineCategory: "otro",
+    });
     return NextResponse.json(
       { error: firma ? FIRMA_HELP : message },
       { status: firma ? 422 : 400 },

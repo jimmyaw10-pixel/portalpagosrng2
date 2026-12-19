@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { listTransactions, toPayment } from "@/lib/wompi";
+import { listHistory } from "@/lib/store";
 
 export async function GET() {
   try {
-    const transactions = await listTransactions();
-    return NextResponse.json({ payments: transactions.map(toPayment) });
+    const payments = await listHistory();
+    return NextResponse.json({ payments });
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "No se pudieron listar los pagos.";

@@ -8,127 +8,180 @@ export type DeclineExplanation = {
   rawMessage: string | null;
 };
 
-const PROCESSOR_CODES: Record<
-  string,
-  { title: string; detail: string; category: DeclineExplanation["category"] }
-> = {
-  "00": {
-    title: "Aprobado",
-    detail: "El banco autorizó el cobro.",
-    category: "ok",
-  },
-  "05": {
-    title: "El banco rechazó el cobro",
-    detail: "El emisor no autorizó la transacción (Do not honor).",
-    category: "banco",
-  },
-  "12": {
-    title: "Transacción inválida",
-    detail: "El banco no aceptó este tipo de cobro con esa tarjeta.",
-    category: "banco",
-  },
-  "14": {
-    title: "Número de tarjeta inválido",
-    detail: "El número no existe o está mal digitado.",
-    category: "tarjeta",
-  },
-  "41": {
-    title: "Tarjeta reportada como perdida",
-    detail: "El emisor bloqueó la tarjeta por pérdida.",
-    category: "fraude",
-  },
-  "43": {
-    title: "Tarjeta reportada como robada",
-    detail: "El emisor bloqueó la tarjeta por hurto.",
-    category: "fraude",
-  },
-  "51": {
-    title: "Fondos insuficientes",
-    detail: "La tarjeta no tiene saldo o cupo disponible para este valor.",
-    category: "saldo",
-  },
-  "54": {
-    title: "Tarjeta vencida",
-    detail: "La fecha de vencimiento no es válida o ya caducó.",
-    category: "tarjeta",
-  },
-  "55": {
-    title: "PIN incorrecto",
-    detail: "El banco rechazó la autenticación de la tarjeta.",
-    category: "tarjeta",
-  },
-  "57": {
-    title: "La tarjeta no permite este cobro",
-    detail: "El emisor no autoriza compras por internet o este comercio con esa tarjeta.",
-    category: "banco",
-  },
-  "58": {
-    title: "Cobro no permitido",
-    detail: "El banco no permite esta operación en este canal.",
-    category: "banco",
-  },
-  "61": {
-    title: "Supera el límite de la tarjeta",
-    detail: "El monto pasa el tope diario o el cupo de la tarjeta.",
-    category: "saldo",
-  },
-  "62": {
-    title: "Tarjeta restringida",
-    detail: "El emisor tiene bloqueada la tarjeta para compras en línea.",
-    category: "banco",
-  },
-  "63": {
-    title: "Falla de seguridad",
-    detail: "El banco detectó un problema de seguridad en el cobro.",
-    category: "fraude",
-  },
-  "65": {
-    title: "El banco pide autenticación 3DS",
-    detail:
-      "El emisor exige verificación 3-D Secure (código SMS o app del banco) o se superó el número de intentos.",
-    category: "threeds",
-  },
-  "75": {
-    title: "Demasiados intentos",
-    detail: "Se superó el número de intentos permitidos con esta tarjeta.",
-    category: "tarjeta",
-  },
-  "78": {
-    title: "Tarjeta no activada",
-    detail: "La tarjeta aún no está habilitada para compras.",
-    category: "tarjeta",
-  },
-  "91": {
-    title: "El banco no respondió",
-    detail: "El emisor no estuvo disponible. Intenta de nuevo en unos minutos.",
-    category: "banco",
-  },
-  "96": {
-    title: "Error del procesador",
-    detail: "Falló el sistema del banco o de Wompi al autorizar.",
-    category: "otro",
-  },
-  "1A": {
-    title: "Se requiere verificación 3DS",
-    detail:
-      "El banco exige autenticación 3-D Secure y este cobro se envió sin ese paso.",
-    category: "threeds",
-  },
-  N7: {
-    title: "CVC incorrecto",
-    detail: "El código de seguridad de la tarjeta no coincide.",
-    category: "tarjeta",
-  },
+type Mapped = {
+  title: string;
+  detail: string;
+  category: DeclineExplanation["category"];
+};
+
+function m(
+  title: string,
+  detail: string,
+  category: DeclineExplanation["category"],
+): Mapped {
+  return { title, detail, category };
+}
+
+const PROCESSOR_CODES: Record<string, Mapped> = {
+  "00": m("Aprobado", "El banco autorizó el cobro.", "ok"),
+  "01": m(
+    "El banco pide contactar al emisor",
+    "La tarjeta requiere autorización del banco. El pagador debe llamar a su entidad o usar otro medio.",
+    "banco",
+  ),
+  "02": m(
+    "El banco pide contactar al emisor",
+    "El emisor quiere validar el cobro antes de autorizarlo.",
+    "banco",
+  ),
+  "03": m(
+    "Comercio no válido para este banco",
+    "El emisor no reconoce este comercio. Contacta a Wompi.",
+    "banco",
+  ),
+  "04": m(
+    "El banco retuvo la tarjeta",
+    "El emisor ordenó retener o bloquear la tarjeta. No reintentes.",
+    "fraude",
+  ),
+  "05": m(
+    "El banco rechazó el cobro",
+    "Respuesta genérica del emisor (Do not honor): saldo, compras en línea apagadas o regla interna. Prueba otra tarjeta o Nequi/PSE.",
+    "banco",
+  ),
+  "06": m("Error del emisor", "El banco devolvió un error genérico. Reintenta en unos minutos.", "banco"),
+  "07": m(
+    "El banco retuvo la tarjeta",
+    "El emisor bloqueó la tarjeta por una condición especial. No reintentes.",
+    "fraude",
+  ),
+  "12": m(
+    "Transacción inválida",
+    "El banco no acepta este tipo de cobro con esa tarjeta (cuotas, e-commerce o franquicia).",
+    "banco",
+  ),
+  "13": m("Monto inválido", "El banco no acepta ese valor. Revisa el monto o el mínimo de la tarjeta.", "banco"),
+  "14": m(
+    "Número de tarjeta inválido",
+    "El número no existe, está mal digitado o la tarjeta fue dada de baja.",
+    "tarjeta",
+  ),
+  "15": m("Banco emisor no existe", "No se pudo identificar el banco de esa tarjeta.", "tarjeta"),
+  "19": m("Reintenta el cobro", "El emisor pidió reingresar la transacción. Espera un momento y prueba otra vez.", "banco"),
+  "30": m("Error de formato", "El procesador rechazó el mensaje. Reintenta; si sigue, avisa a Wompi.", "otro"),
+  "41": m("Tarjeta reportada como perdida", "El emisor bloqueó la tarjeta por pérdida. No reintentes.", "fraude"),
+  "43": m("Tarjeta reportada como robada", "El emisor bloqueó la tarjeta por hurto. No reintentes.", "fraude"),
+  "46": m("Cuenta cerrada", "La cuenta de la tarjeta está cerrada. Usa otro medio de pago.", "tarjeta"),
+  "51": m(
+    "Fondos insuficientes",
+    "No hay saldo o cupo para este valor. Prueba un monto menor u otro medio.",
+    "saldo",
+  ),
+  "52": m("Cuenta corriente no existe", "El banco no encontró la cuenta asociada a la tarjeta.", "tarjeta"),
+  "53": m("Cuenta de ahorros no existe", "El banco no encontró la cuenta asociada a la tarjeta.", "tarjeta"),
+  "54": m("Tarjeta vencida", "La fecha de vencimiento no es válida o ya caducó.", "tarjeta"),
+  "55": m("PIN incorrecto", "El banco rechazó la clave. En cobros web no se pide PIN: usa otra tarjeta.", "tarjeta"),
+  "57": m(
+    "La tarjeta no permite este cobro",
+    "El emisor no autoriza compras por internet o este comercio. Hay que habilitar e-commerce en la app del banco.",
+    "banco",
+  ),
+  "58": m("Cobro no permitido en este canal", "El banco no permite esta operación por internet.", "banco"),
+  "59": m(
+    "El banco sospecha fraude",
+    "El emisor bloqueó el cobro por riesgo. El pagador debe autorizarlo con su banco o usar otro medio.",
+    "fraude",
+  ),
+  "61": m(
+    "Supera el límite de la tarjeta",
+    "El monto pasa el tope diario o el cupo. Prueba un valor menor.",
+    "saldo",
+  ),
+  "62": m(
+    "Tarjeta restringida",
+    "Compras en línea o este comercio están bloqueados en esa tarjeta.",
+    "banco",
+  ),
+  "63": m("Falla de seguridad del banco", "El emisor detectó un problema de seguridad en el cobro.", "fraude"),
+  "65": m(
+    "El banco pide autenticación 3DS",
+    "El emisor exige 3-D Secure (SMS o app) o se superó el número de intentos.",
+    "threeds",
+  ),
+  "75": m("Demasiados intentos", "Se superó el número de intentos con esta tarjeta. Espera o usa otra.", "tarjeta"),
+  "78": m(
+    "Tarjeta no activada",
+    "La tarjeta aún no está habilitada para compras. Hay que activarla con el banco.",
+    "tarjeta",
+  ),
+  "79": m("Ciclo de vida de la tarjeta", "El emisor rechazó por estado de la tarjeta (reexpedida, reemplazada o no vigente).", "tarjeta"),
+  "82": m(
+    "El banco rechazó el CVC",
+    "El emisor (Visa/Mastercard) no aceptó el código de seguridad. Si está bien escrito, el banco está rechazando el cobro.",
+    "tarjeta",
+  ),
+  "83": m("El banco rechazó por seguridad", "Mastercard/el emisor aplicó una regla de fraude o política.", "fraude"),
+  "91": m(
+    "El banco no respondió",
+    "El emisor no estuvo disponible. Intenta de nuevo en unos minutos u otro medio.",
+    "banco",
+  ),
+  "92": m("No se pudo enrutar el cobro", "El procesador no encontró ruta al banco emisor. Reintenta más tarde.", "banco"),
+  "93": m("Transacción no permitida", "El banco no puede completar este cobro por una restricción legal o de cuenta.", "banco"),
+  "94": m("Transacción duplicada", "El banco vio este cobro como repetido. Espera y usa una referencia nueva.", "otro"),
+  "96": m("Error del procesador", "Falló el sistema del banco o de Wompi al autorizar. Reintenta en unos minutos.", "otro"),
+  "1A": m(
+    "Se requiere verificación 3DS",
+    "El banco exige autenticación 3-D Secure y este cobro no completó ese paso.",
+    "threeds",
+  ),
+  N7: m(
+    "El banco rechazó el CVC",
+    "Código N7: el emisor dijo que el CVC no coincide. Si los dígitos están bien, el banco está usando esa respuesta como rechazo.",
+    "tarjeta",
+  ),
+  R0: m("Orden de no pagar", "El tarjetahabiente o el banco revocaron este tipo de cobro.", "banco"),
+  R1: m("Autorización revocada", "El banco revocó el permiso para cobrar esta tarjeta.", "banco"),
+  R3: m("Todas las autorizaciones revocadas", "El banco canceló los cobros automáticos de esta tarjeta.", "banco"),
+  WS01: m(
+    "Wompi bloqueó el cobro por seguridad",
+    "Código WS01: el antifraude de Wompi tumbó el pago. No es el CVC. Pasa al probar con tu propia tarjeta, débito Nequi o tras varios intentos. Espera, usa otra tarjeta de un cliente, o cobra con Nequi/PSE en la app.",
+    "fraude",
+  ),
+  WS02: m(
+    "Wompi rechazó el cobro en ruta",
+    "El motor de riesgo de Wompi denegó la transacción antes del banco. Contacta a Wompi con el ID del pago.",
+    "fraude",
+  ),
 };
 
 function extraOf(tx: WompiTransaction) {
   return tx.payment_method?.extra ?? {};
 }
 
-function processorCode(tx: WompiTransaction) {
+function normalizeCode(raw: string) {
+  const value = raw.trim().toUpperCase();
+  if (!value) return null;
+  if (/^WS\d{2}$/.test(value)) return value;
+  if (/^\d[A-Z]$/.test(value)) return value;
+  if (/^[A-Z]\d$/.test(value)) return value;
+  if (/^[A-Z]{1,2}\d{1,2}$/.test(value)) return value;
+  if (/^\d{2,3}$/.test(value)) return value.length === 3 ? value.slice(1) : value;
+  return value;
+}
+
+function codeFromMessage(message: string | null | undefined) {
+  if (!message) return null;
+  const match = message
+    .trim()
+    .match(/^([A-Z]{1,3}\d{1,2}|\d{2}|[A-Z]\d|\d[A-Z])\b/i);
+  return match ? normalizeCode(match[1]) : null;
+}
+
+export function processorCode(tx: WompiTransaction) {
   const extra = extraOf(tx);
-  const raw = tx.processor_response_code || extra.processor_response_code || "";
-  return String(raw).trim().toUpperCase() || null;
+  const fromField = tx.processor_response_code || extra.processor_response_code || "";
+  return normalizeCode(String(fromField)) || codeFromMessage(tx.status_message);
 }
 
 function rawMessage(tx: WompiTransaction) {
@@ -137,70 +190,81 @@ function rawMessage(tx: WompiTransaction) {
   return value ? String(value) : null;
 }
 
-function looksLike3ds(tx: WompiTransaction, message: string) {
+function threeDsFailed(tx: WompiTransaction, message: string) {
   const extra = extraOf(tx);
   const auth = extra.three_ds_auth;
-  if (extra.is_three_ds) return true;
-  if (extra.three_ds_auth_type) return true;
+  if (extra.three_ds_auth_type === "challenge_denied") return true;
+  if (extra.three_ds_auth_type === "authentication_error") return true;
+  if (extra.three_ds_auth_type === "supported_version_error") return true;
   if (auth?.current_step_status === "Non-Authenticated") return true;
-  if (auth?.current_step === "AUTHENTICATION" && tx.status !== "APPROVED") return true;
-  return /3ds|3-d|autenticaci[oó]n|challenge|otp/i.test(message);
+  return /3ds|3-d|acs|desaf[ií]o|challenge/i.test(message);
 }
 
 function fromMessage(message: string): DeclineExplanation | null {
   const text = message.toLowerCase();
-  if (/fondo|insuficiente|saldo|cupo|insufficient/.test(text)) {
+
+  if (/firma de integridad|firma es inv[aá]lida|firma.*requerida/.test(text)) {
     return {
-      title: "Fondos insuficientes",
-      detail: "La tarjeta no tiene saldo o cupo para este cobro.",
-      category: "saldo",
+      title: "Firma de integridad rechazada",
+      detail: "Wompi no aceptó la firma. Revisa WOMPI_INTEGRITY_SECRET completo en Railway.",
+      category: "otro",
       code: null,
       rawMessage: message,
     };
   }
-  if (/3ds|3-d|autenticaci[oó]n|challenge|otp/.test(text)) {
+  if (/referencia duplicada/.test(text)) {
     return {
-      title: "Falló o se exige verificación 3DS",
-      detail: "El banco pidió autenticación 3-D Secure o no se completó.",
-      category: "threeds",
+      title: "Referencia duplicada",
+      detail: "Esa referencia ya se usó. Vuelve a cobrar para generar una nueva.",
+      category: "otro",
       code: null,
       rawMessage: message,
     };
+  }
+  if (/token de aceptaci[oó]n/.test(text)) {
+    return {
+      title: "Token de aceptación inválido",
+      detail: "Hay que aceptar de nuevo los términos de Wompi e intentar el cobro.",
+      category: "otro",
+      code: null,
+      rawMessage: message,
+    };
+  }
+  if (/ws01|pol[ií]ticas de seguridad de wompi|motivos de seguridad/.test(text)) {
+    const mapped = PROCESSOR_CODES.WS01;
+    return { ...mapped, code: "WS01", rawMessage: message };
+  }
+  if (/denegada en ruta|ws02/.test(text)) {
+    const mapped = PROCESSOR_CODES.WS02;
+    return { ...mapped, code: "WS02", rawMessage: message };
+  }
+  if (/fondo|insuficiente|saldo|cupo|insufficient/.test(text)) {
+    return { ...PROCESSOR_CODES["51"], code: "51", rawMessage: message };
+  }
+  if (/l[ií]mite diario|excede.*l[ií]mite|supera el l[ií]mite/.test(text)) {
+    return { ...PROCESSOR_CODES["61"], code: "61", rawMessage: message };
+  }
+  if (/3ds|3-d|acs|desaf[ií]o|challenge/.test(text)) {
+    return { ...PROCESSOR_CODES["1A"], code: "1A", rawMessage: message };
   }
   if (/vencid|expir/.test(text)) {
-    return {
-      title: "Tarjeta vencida",
-      detail: "La fecha de la tarjeta no es válida.",
-      category: "tarjeta",
-      code: null,
-      rawMessage: message,
-    };
+    return { ...PROCESSOR_CODES["54"], code: "54", rawMessage: message };
   }
-  if (/cvc|cvv|seguridad/.test(text)) {
-    return {
-      title: "CVC incorrecto",
-      detail: "El código de seguridad no coincide.",
-      category: "tarjeta",
-      code: null,
-      rawMessage: message,
-    };
+  if (/\bcvc\b|\bcvv\b|c[oó]digo de seguridad/.test(text) && !/motivos de seguridad/.test(text)) {
+    return { ...PROCESSOR_CODES.N7, code: "N7", rawMessage: message };
+  }
+  if (/no permit|restringid|compras en l[ií]nea/.test(text)) {
+    return { ...PROCESSOR_CODES["57"], code: "57", rawMessage: message };
   }
   if (/fraude|stolen|perdid|robad/.test(text)) {
-    return {
-      title: "El banco bloqueó la tarjeta",
-      detail: "El emisor rechazó el cobro por seguridad.",
-      category: "fraude",
-      code: null,
-      rawMessage: message,
-    };
+    return { ...PROCESSOR_CODES["59"], code: "59", rawMessage: message };
   }
   return null;
 }
 
 export function explainTransaction(tx: WompiTransaction): DeclineExplanation {
-  const code = processorCode(tx);
   const message = rawMessage(tx);
-  const extra = extraOf(tx);
+  const code = processorCode(tx);
 
   if (tx.status === "APPROVED") {
     return {
@@ -222,39 +286,25 @@ export function explainTransaction(tx: WompiTransaction): DeclineExplanation {
     };
   }
 
-  if (
-    extra.three_ds_auth_type === "challenge_denied" ||
-    extra.three_ds_auth?.current_step_status === "Non-Authenticated" ||
-    extra.three_ds_auth_type === "authentication_error"
-  ) {
-    return {
-      title: "Rechazado por 3DS",
-      detail:
-        "El banco no autenticó al tarjetahabiente con 3-D Secure. El cobro se envió sin ese desafío o el emisor lo exigió.",
-      category: "threeds",
-      code,
-      rawMessage: message,
-    };
-  }
-
   if (code && PROCESSOR_CODES[code]) {
-    const mapped = PROCESSOR_CODES[code];
-    return { ...mapped, code, rawMessage: message };
-  }
-
-  if (looksLike3ds(tx, message ?? "")) {
-    return {
-      title: "El banco pide o rechazó 3DS",
-      detail:
-        "La transacción involucra autenticación 3-D Secure. Sin ese paso el emisor puede declinar el cobro.",
-      category: "threeds",
-      code,
-      rawMessage: message,
-    };
+    return { ...PROCESSOR_CODES[code], code, rawMessage: message };
   }
 
   const fromStatus = message ? fromMessage(message) : null;
-  if (fromStatus) return { ...fromStatus, code };
+  if (fromStatus) {
+    return { ...fromStatus, code: fromStatus.code ?? code };
+  }
+
+  if (threeDsFailed(tx, message ?? "")) {
+    return {
+      title: "Rechazado por verificación 3DS",
+      detail:
+        "El banco pidió o falló la autenticación 3-D Secure. El pagador debe completar el SMS/app o usar otro medio.",
+      category: "threeds",
+      code,
+      rawMessage: message,
+    };
+  }
 
   if (tx.status === "VOIDED") {
     return {
@@ -278,7 +328,9 @@ export function explainTransaction(tx: WompiTransaction): DeclineExplanation {
 
   return {
     title: "Pago rechazado",
-    detail: message || "El banco emisor no autorizó el cobro. Revisa saldo, datos de la tarjeta o si exige 3DS.",
+    detail:
+      message ||
+      "El banco o Wompi no autorizaron el cobro. Revisa saldo, CVC, compras en línea o si el filtro de seguridad bloqueó el intento.",
     category: "otro",
     code,
     rawMessage: message,
@@ -296,7 +348,7 @@ export function categoryLabel(category: DeclineExplanation["category"]) {
     case "banco":
       return "Banco emisor";
     case "fraude":
-      return "Seguridad";
+      return "Seguridad Wompi / banco";
     case "ok":
       return "Aprobado";
     case "pendiente":
@@ -304,6 +356,12 @@ export function categoryLabel(category: DeclineExplanation["category"]) {
     default:
       return "Otro";
   }
+}
+
+export function codeLabel(code: string | null | undefined) {
+  if (!code) return "Código";
+  if (code.startsWith("WS")) return "Código Wompi";
+  return "Código del banco";
 }
 
 export function isFinalStatus(status: WompiStatus | string) {

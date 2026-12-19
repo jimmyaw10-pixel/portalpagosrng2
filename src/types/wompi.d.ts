@@ -37,6 +37,8 @@ export type PaymentRecord = {
   declineDetail?: string;
   declineCategory?: string;
   declineCode?: string | null;
+  performedBy?: string;
+  operation?: string;
   createdAt: string;
   updatedAt: string;
 };

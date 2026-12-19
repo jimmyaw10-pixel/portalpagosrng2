@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { categoryLabel, type DeclineExplanation } from "@/lib/decline";
+import { categoryLabel, codeLabel, type DeclineExplanation } from "@/lib/decline";
 import { formatCop, formatCopFromCents, parsePesosInput, statusLabel } from "@/lib/format";
 import type { LegalIdType } from "@/types/wompi";
 
@@ -49,6 +49,11 @@ const emptyForm = {
   installments: 1,
 };
 
+function readOperatorId() {
+  if (typeof window === "undefined") return "";
+  return new URLSearchParams(window.location.search).get("id")?.trim() ?? "";
+}
+
 export function CheckoutForm() {
   const [form, setForm] = useState(emptyForm);
   const [accepted, setAccepted] = useState(false);
@@ -56,10 +61,12 @@ export function CheckoutForm() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<PayResult | null>(null);
+  const [operatorId, setOperatorId] = useState("");
 
   const prettyAmount = useMemo(() => formatCop(form.amount), [form.amount]);
 
   useEffect(() => {
+    setOperatorId(readOperatorId());
     void fetch("/api/acceptance")
       .then(async (response) => {
         const payload = await response.json();
@@ -107,6 +114,7 @@ export function CheckoutForm() {
           expYear: year,
           installments: form.installments,
           acceptedTerms: true,
+          performedBy: operatorId,
         }),
       });
       const payload = await response.json().catch(() => null);
@@ -166,7 +174,9 @@ export function CheckoutForm() {
               <p className="reason-raw">Wompi: {result.reason.rawMessage}</p>
             ) : null}
             {result.reason.code ? (
-              <p className="reason-raw">Código del banco: {result.reason.code}</p>
+              <p className="reason-raw">
+                {codeLabel(result.reason.code)}: {result.reason.code}
+              </p>
             ) : null}
           </div>
         ) : null}
@@ -205,8 +215,8 @@ export function CheckoutForm() {
 
   return (
     <form className="panel" onSubmit={onSubmit}>
-      <p className="kicker">Cobro directo · sin ventana Wompi</p>
-      <h2>Pagar con tarjeta aquí</h2>
+      <p className="kicker">Cobro con tarjeta</p>
+      <h2>Pagar ahora</h2>
       <p className="hint">
         Nombre, correo, documento, número, fecha y CVC van en este formulario. Al dar Pagar no se abre el checkout de Wompi.
       </p>

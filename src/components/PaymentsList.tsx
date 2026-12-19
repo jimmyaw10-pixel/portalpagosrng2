@@ -7,7 +7,7 @@ import type { PaymentRecord } from "@/types/wompi";
 
 export function PaymentsList() {
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
-  const [health, setHealth] = useState("Conectando con Wompi…");
+  const [health, setHealth] = useState("Cargando historial…");
   const [error, setError] = useState("");
 
   async function load() {
@@ -39,8 +39,11 @@ export function PaymentsList() {
 
   return (
     <section className="panel" style={{ margin: "28px 0 64px" }}>
-      <h2>Pagos recibidos</h2>
-      <p className="hint">El estado final llega por webhook o por consulta a la API privada de Wompi.</p>
+      <h2>Operaciones</h2>
+      <p className="hint">
+        Se guarda lo aprobado y lo fallido. Si el cobro se abrió con <code>?id=</code>, aparece en
+        Realizado por.
+      </p>
       <p className="health">{health}</p>
       {error ? <p className="error">{error}</p> : null}
       <div className="table-wrap">
@@ -48,11 +51,11 @@ export function PaymentsList() {
           <thead>
             <tr>
               <th>Fecha</th>
-              <th>Referencia</th>
+              <th>Operación</th>
+              <th>Resultado</th>
+              <th>Realizado por</th>
               <th>Pagador</th>
               <th>Monto</th>
-              <th>Estado</th>
-              <th>Motivo</th>
               <th></th>
             </tr>
           </thead>
@@ -65,9 +68,25 @@ export function PaymentsList() {
               </tr>
             ) : (
               payments.map((payment) => (
-                <tr key={payment.reference}>
+                <tr key={`${payment.reference}-${payment.createdAt}`}>
                   <td>{new Date(payment.createdAt).toLocaleString("es-CO")}</td>
-                  <td>{payment.reference}</td>
+                  <td>
+                    {payment.operation || "Cobro con tarjeta"}
+                    <div style={{ color: "var(--muted)", fontSize: "0.78rem" }}>
+                      {payment.reference}
+                    </div>
+                  </td>
+                  <td>
+                    <span className={`badge ${payment.status}`}>
+                      {statusLabel(payment.status)}
+                    </span>
+                    <div style={{ color: "var(--muted)", fontSize: "0.78rem", marginTop: 4 }}>
+                      {payment.status === "APPROVED"
+                        ? payment.declineTitle || "Pago aprobado"
+                        : payment.declineTitle || payment.statusMessage || "—"}
+                    </div>
+                  </td>
+                  <td>{payment.performedBy?.trim() ? payment.performedBy : ""}</td>
                   <td>
                     {payment.customer.fullName}
                     <div style={{ color: "var(--muted)", fontSize: "0.8rem" }}>
@@ -76,30 +95,15 @@ export function PaymentsList() {
                   </td>
                   <td>{formatCopFromCents(payment.amountInCents)}</td>
                   <td>
-                    <span className={`badge ${payment.status}`}>
-                      {statusLabel(payment.status)}
-                    </span>
-                  </td>
-                  <td style={{ maxWidth: 260 }}>
-                    {payment.status === "APPROVED"
-                      ? "—"
-                      : payment.declineTitle || payment.statusMessage || "—"}
-                    {payment.declineCode ? (
-                      <div style={{ color: "var(--muted)", fontSize: "0.78rem" }}>
-                        Código {payment.declineCode}
-                      </div>
-                    ) : null}
-                  </td>
-                  <td>
-                    <Link
-                      href={
-                        payment.transactionId
-                          ? `/resultado?id=${encodeURIComponent(payment.transactionId)}&ref=${encodeURIComponent(payment.reference)}`
-                          : `/resultado?ref=${encodeURIComponent(payment.reference)}`
-                      }
-                    >
-                      Ver
-                    </Link>
+                    {payment.transactionId ? (
+                      <Link
+                        href={`/resultado?id=${encodeURIComponent(payment.transactionId)}&ref=${encodeURIComponent(payment.reference)}`}
+                      >
+                        Ver
+                      </Link>
+                    ) : (
+                      ""
+                    )}
                   </td>
                 </tr>
               ))

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Manrope, Syne } from "next/font/google";
-import Link from "next/link";
+import { BrandLink, NavLinks } from "@/components/NavLinks";
 import "./globals.css";
 
 const manrope = Manrope({
@@ -14,8 +14,8 @@ const syne = Syne({
 });
 
 export const metadata: Metadata = {
-  title: "Caja — Pagos con tarjeta Wompi",
-  description: "Plataforma de cobros con tarjeta de crédito y débito usando Wompi Bancolombia.",
+  title: "Portal de pagos Ragnar",
+  description: "Portal de cobros con tarjeta de Ragnar, procesado por Wompi Bancolombia.",
 };
 
 export default function RootLayout({
@@ -26,18 +26,12 @@ export default function RootLayout({
       <body className={`${manrope.variable} ${syne.variable}`}>
         <div className="shell">
           <header className="nav">
-            <Link href="/" className="brand">
-              <span className="mark">C</span>
-              Caja
-            </Link>
-            <nav className="nav-links">
-              <Link href="/">Cobrar</Link>
-              <Link href="/pagos">Pagos</Link>
-            </nav>
+            <BrandLink />
+            <NavLinks />
           </header>
           {children}
           <footer className="footer">
-            Pagador y tarjeta se diligencian aquí. El cobro sale a Wompi al dar Pagar, sin otra pantalla.
+            Portal de pagos Ragnar · cobro con tarjeta a través de Wompi.
           </footer>
         </div>
       </body>
