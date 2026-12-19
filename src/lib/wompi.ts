@@ -20,9 +20,14 @@ function resolveAppUrl() {
 }
 
 function env(name: string) {
-  const raw = process.env[name];
+  let raw = process.env[name];
   if (!raw) return "";
-  return raw.trim().replace(/^["']|["']$/g, "");
+  raw = raw.replace(/^\uFEFF/, "").trim().replace(/^["']|["']$/g, "").trim();
+  const prefix = `${name}=`;
+  if (raw.toUpperCase().startsWith(prefix.toUpperCase())) {
+    raw = raw.slice(prefix.length).trim().replace(/^["']|["']$/g, "").trim();
+  }
+  return raw.replace(/[\s\u200B-\u200D\uFEFF]/g, "");
 }
 
 export function getWompiConfig() {
@@ -68,6 +73,9 @@ export function createIntegritySignature(
 
   return createHash("sha256").update(payload, "utf8").digest("hex");
 }
+
+export const FIRMA_HELP =
+  "Wompi rechazó la firma de integridad. En el dashboard abre Integridad, Ctrl+A y copia el valor COMPLETO (esa casilla tiene scroll y se corta). Pégalo en Railway → Variables → WOMPI_INTEGRITY_SECRET, sin comillas, y haz Redeploy.";
 
 function getByPath(source: unknown, path: string) {
   return path.split(".").reduce<unknown>((acc, key) => {
@@ -318,36 +326,32 @@ export async function createCardTransaction(input: {
     ...(input.ip ? { ip: input.ip } : {}),
   };
 
-  async function post(authKey: string, signature: unknown) {
+  async function post(authKey: string) {
     const response = await fetch(`${apiBase}/transactions`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${authKey}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ ...base, signature }),
+      body: JSON.stringify({ ...base, signature: input.integrity }),
       cache: "no-store",
     });
     const body = await response.json().catch(() => null);
     return { response, body };
   }
 
-  let posted = await post(privateKey, input.integrity);
-  const message = extractWompiError(posted.body, "");
-  if (!posted.response.ok && /firma/i.test(message)) {
-    posted = await post(privateKey, { integrity: input.integrity });
-  }
-  if (!posted.response.ok && (posted.response.status === 401 || posted.response.status === 403)) {
-    posted = await post(publicKey, input.integrity);
+  // Wompi documenta llave privada; con token de tarjeta a veces solo acepta la pública.
+  let posted = await post(privateKey);
+  if (posted.response.status === 401 || posted.response.status === 403) {
+    posted = await post(publicKey);
   }
 
   if (!posted.response.ok) {
-    throw new Error(
-      extractWompiError(
-        posted.body,
-        "Wompi rechazó la firma. Revisa WOMPI_INTEGRITY_SECRET completo en Railway (cópialo entero del dashboard).",
-      ),
-    );
+    const message = extractWompiError(posted.body, "");
+    if (/firma/i.test(message)) {
+      throw new Error(FIRMA_HELP);
+    }
+    throw new Error(message || "Wompi rechazó la transacción.");
   }
 
   return (posted.body?.data as WompiTransaction | undefined) ?? null;

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { explainTransaction } from "@/lib/decline";
 import { pesosToCents } from "@/lib/format";
 import {
+  FIRMA_HELP,
   createCardTransaction,
   createIntegritySignature,
   createReference,
@@ -171,6 +172,10 @@ export async function POST(request: Request) {
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "No se pudo procesar el pago.";
-    return NextResponse.json({ error: message }, { status: 502 });
+    const firma = /firma/i.test(message);
+    return NextResponse.json(
+      { error: firma ? FIRMA_HELP : message },
+      { status: firma ? 422 : 400 },
+    );
   }
 }

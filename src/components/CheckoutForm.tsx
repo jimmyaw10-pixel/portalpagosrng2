@@ -109,9 +109,13 @@ export function CheckoutForm() {
           acceptedTerms: true,
         }),
       });
-      const payload = await response.json();
+      const payload = await response.json().catch(() => null);
       if (!response.ok) {
-        throw new Error(payload.error || "No se pudo cobrar la tarjeta.");
+        const fallback =
+          response.status === 502
+            ? "Railway devolvió 502. Revisa Variables y vuelve a desplegar."
+            : "No se pudo cobrar la tarjeta.";
+        throw new Error((payload && payload.error) || fallback);
       }
 
       let current = payload as PayResult;
@@ -385,7 +389,17 @@ export function CheckoutForm() {
           No se abre otra página. El cobro va directo a Wompi.
         </p>
       ) : null}
-      {error ? <p className="error">{error}</p> : null}
+      {error ? (
+        <p className="error">
+          {error}
+          {/firma|integridad/i.test(error) ? (
+            <>
+              {" "}
+              Abre tu servicio en Railway → Variables y pega de nuevo Integridad copiada con Ctrl+A.
+            </>
+          ) : null}
+        </p>
+      ) : null}
     </form>
   );
 }
