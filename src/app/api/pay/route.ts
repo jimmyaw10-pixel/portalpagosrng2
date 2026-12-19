@@ -118,7 +118,7 @@ export async function POST(request: Request) {
       card_holder: fullName,
     });
 
-    const amountInCents = pesosToCents(amountPesos);
+    const amountInCents = Math.trunc(pesosToCents(amountPesos));
     const reference = createReference();
     const integrity = createIntegritySignature(
       reference,

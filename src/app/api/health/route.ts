@@ -3,7 +3,7 @@ import { getMerchantInfo, getWompiConfig } from "@/lib/wompi";
 
 export async function GET() {
   try {
-    const { publicKey, apiBase } = getWompiConfig();
+    const { publicKey, integritySecret, apiBase } = getWompiConfig();
     const merchant = await getMerchantInfo();
     const data = merchant?.data ?? {};
 
@@ -11,6 +11,8 @@ export async function GET() {
       ok: true,
       environment: publicKey.startsWith("pub_prod_") ? "production" : "sandbox",
       apiBase,
+      integrityLength: integritySecret.length,
+      publicKeyPrefix: publicKey.slice(0, 16),
       merchant: {
         name: data.name ?? data.legal_name ?? "Comercio Wompi",
         email: data.email ?? null,

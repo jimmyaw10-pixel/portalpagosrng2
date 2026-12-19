@@ -19,18 +19,31 @@ function resolveAppUrl() {
   return "http://localhost:3000";
 }
 
+function env(name: string) {
+  const raw = process.env[name];
+  if (!raw) return "";
+  return raw.trim().replace(/^["']|["']$/g, "");
+}
+
 export function getWompiConfig() {
-  const publicKey = process.env.WOMPI_PUBLIC_KEY;
-  const privateKey = process.env.WOMPI_PRIVATE_KEY;
-  const eventsSecret = process.env.WOMPI_EVENTS_SECRET;
-  const integritySecret = process.env.WOMPI_INTEGRITY_SECRET;
-  const apiBase =
-    process.env.WOMPI_API_BASE ?? "https://production.wompi.co/v1";
+  const publicKey = env("WOMPI_PUBLIC_KEY");
+  const privateKey = env("WOMPI_PRIVATE_KEY");
+  const eventsSecret = env("WOMPI_EVENTS_SECRET");
+  const integritySecret =
+    env("WOMPI_INTEGRITY_SECRET") || env("WOMPI_INTEGRITY_KEY");
+  const apiBase = env("WOMPI_API_BASE") || "https://production.wompi.co/v1";
   const appUrl = resolveAppUrl();
 
-  if (!publicKey || !privateKey || !eventsSecret || !integritySecret) {
+  const missing = [
+    !publicKey && "WOMPI_PUBLIC_KEY",
+    !privateKey && "WOMPI_PRIVATE_KEY",
+    !eventsSecret && "WOMPI_EVENTS_SECRET",
+    !integritySecret && "WOMPI_INTEGRITY_SECRET",
+  ].filter(Boolean) as string[];
+
+  if (missing.length) {
     throw new Error(
-      "Faltan credenciales de Wompi. Revisa WOMPI_PUBLIC_KEY, WOMPI_PRIVATE_KEY, WOMPI_EVENTS_SECRET y WOMPI_INTEGRITY_SECRET.",
+      `Faltan variables en Railway: ${missing.join(", ")}. Cópialas de .env.local al servicio (Variables) y vuelve a desplegar.`,
     );
   }
 
@@ -48,11 +61,12 @@ export function createIntegritySignature(
   integritySecret: string,
   expirationTime?: string,
 ) {
+  const amount = Math.trunc(Number(amountInCents));
   const payload = expirationTime
-    ? `${reference}${amountInCents}${currency}${expirationTime}${integritySecret}`
-    : `${reference}${amountInCents}${currency}${integritySecret}`;
+    ? `${reference}${amount}${currency}${expirationTime}${integritySecret}`
+    : `${reference}${amount}${currency}${integritySecret}`;
 
-  return createHash("sha256").update(payload).digest("hex");
+  return createHash("sha256").update(payload, "utf8").digest("hex");
 }
 
 function getByPath(source: unknown, path: string) {
@@ -280,8 +294,9 @@ export async function createCardTransaction(input: {
   ip?: string;
 }) {
   const { privateKey, publicKey, apiBase } = getWompiConfig();
-  const payload = {
-    amount_in_cents: input.amountInCents,
+  const amount = Math.trunc(Number(input.amountInCents));
+  const base = {
+    amount_in_cents: amount,
     currency: "COP",
     customer_email: input.customerEmail,
     payment_method: {
@@ -291,7 +306,6 @@ export async function createCardTransaction(input: {
     },
     payment_method_type: "CARD",
     reference: input.reference,
-    signature: input.integrity,
     acceptance_token: input.acceptanceToken,
     accept_personal_auth: input.acceptPersonalAuth,
     customer_data: {
@@ -304,27 +318,36 @@ export async function createCardTransaction(input: {
     ...(input.ip ? { ip: input.ip } : {}),
   };
 
-  async function post(authKey: string) {
+  async function post(authKey: string, signature: unknown) {
     const response = await fetch(`${apiBase}/transactions`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${authKey}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...base, signature }),
       cache: "no-store",
     });
     const body = await response.json().catch(() => null);
     return { response, body };
   }
 
-  let posted = await post(privateKey);
+  let posted = await post(privateKey, input.integrity);
+  const message = extractWompiError(posted.body, "");
+  if (!posted.response.ok && /firma/i.test(message)) {
+    posted = await post(privateKey, { integrity: input.integrity });
+  }
   if (!posted.response.ok && (posted.response.status === 401 || posted.response.status === 403)) {
-    posted = await post(publicKey);
+    posted = await post(publicKey, input.integrity);
   }
 
   if (!posted.response.ok) {
-    throw new Error(extractWompiError(posted.body, "Wompi no pudo crear la transacción."));
+    throw new Error(
+      extractWompiError(
+        posted.body,
+        "Wompi rechazó la firma. Revisa WOMPI_INTEGRITY_SECRET completo en Railway (cópialo entero del dashboard).",
+      ),
+    );
   }
 
   return (posted.body?.data as WompiTransaction | undefined) ?? null;
