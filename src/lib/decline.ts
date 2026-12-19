@@ -242,7 +242,7 @@ export function explainTransaction(tx: WompiTransaction): DeclineExplanation {
     return { ...mapped, code, rawMessage: message };
   }
 
-  if (looksLike3ds(tx, message ?? "") && tx.status !== "APPROVED") {
+  if (looksLike3ds(tx, message ?? "")) {
     return {
       title: "El banco pide o rechazó 3DS",
       detail:
