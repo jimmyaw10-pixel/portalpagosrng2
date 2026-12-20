@@ -244,6 +244,11 @@ export function CheckoutForm() {
           onChange={(event) => patch("amount", parsePesosInput(event.target.value))}
           required
         />
+        {form.amount >= 1_000_000 ? (
+          <p className="hint" style={{ margin: "6px 0 0" }}>
+            Wompi suele bloquear cobros de $1.000.000 o más en comercios de persona natural (WS01 / tope). Los montos bajos sí pasan. Pide a Wompi subir el tope o cobra menos hasta que lo autoricen.
+          </p>
+        ) : null}
       </div>
 
       <div className="block">

@@ -145,7 +145,7 @@ const PROCESSOR_CODES: Record<string, Mapped> = {
   R3: m("Todas las autorizaciones revocadas", "El banco canceló los cobros automáticos de esta tarjeta.", "banco"),
   WS01: m(
     "Wompi bloqueó el cobro por seguridad",
-    "Código WS01: el antifraude de Wompi tumbó el pago. No es el CVC. Pasa al probar con tu propia tarjeta, débito Nequi o tras varios intentos. Espera, usa otra tarjeta de un cliente, o cobra con Nequi/PSE en la app.",
+    "Código WS01: el antifraude o el tope del comercio tumbó el pago. En persona natural los cobros altos (cerca de $1.000.000 o más) suelen caer aquí aunque la tarjeta esté bien. Pide a Wompi subir el tope por transacción y el diario, o cobra un monto menor mientras tanto.",
     "fraude",
   ),
   WS02: m(
@@ -231,8 +231,7 @@ function fromMessage(message: string): DeclineExplanation | null {
     };
   }
   if (/ws01|pol[ií]ticas de seguridad de wompi|motivos de seguridad/.test(text)) {
-    const mapped = PROCESSOR_CODES.WS01;
-    return { ...mapped, code: "WS01", rawMessage: message };
+    return { ...PROCESSOR_CODES.WS01, code: "WS01", rawMessage: message };
   }
   if (/denegada en ruta|ws02/.test(text)) {
     const mapped = PROCESSOR_CODES.WS02;
