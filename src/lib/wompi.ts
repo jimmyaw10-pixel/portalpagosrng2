@@ -277,13 +277,19 @@ export async function tokenizeCard(card: {
     posted = await postToken(card);
   }
 
-  const token = posted.body?.data?.id as string | undefined;
+  const data = posted.body?.data ?? {};
+  const token = data.id as string | undefined;
   if (!posted.response.ok || !token) {
     throw new Error(
       extractWompiError(posted.body, "Wompi no pudo tokenizar la tarjeta."),
     );
   }
-  return token as string;
+  return {
+    id: token,
+    brand: (data.brand as string | undefined) ?? null,
+    lastFour: (data.last_four as string | undefined) ?? null,
+    cardHolder: (data.card_holder as string | undefined) ?? null,
+  };
 }
 
 export async function createCardTransaction(input: {

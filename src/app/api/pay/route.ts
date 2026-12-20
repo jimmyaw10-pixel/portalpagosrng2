@@ -172,7 +172,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const token = await tokenizeCard({
+    const cardToken = await tokenizeCard({
       number: cardNumber,
       cvc,
       exp_month: expMonth,
@@ -192,7 +192,7 @@ export async function POST(request: Request) {
       reference: snapshot.reference,
       integrity,
       customerEmail: email,
-      token,
+      token: cardToken.id,
       installments,
       acceptanceToken: acceptance.acceptanceToken,
       acceptPersonalAuth: acceptance.acceptPersonalAuth,

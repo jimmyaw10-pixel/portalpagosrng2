@@ -9,7 +9,7 @@ export default function HomePage() {
         <p className="kicker">Ragnar</p>
         <h1>Portal de pagos Ragnar</h1>
         <p className="lede" style={{ margin: "0 auto" }}>
-          Cobra con tarjeta en un solo formulario. El pago se procesa con Wompi, sin otra ventana.
+          Primero se verifica la tarjeta. Si Wompi la acepta, eliges el monto y cobras. Puedes dejarla y añadir otra.
         </p>
       </header>
       <CheckoutForm />
