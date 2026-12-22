@@ -2,7 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { categoryLabel, codeLabel, type DeclineExplanation } from "@/lib/decline";
-import { formatCop, formatCopFromCents, parsePesosInput, statusLabel } from "@/lib/format";
+import {
+  formatCop,
+  formatCopFromCents,
+  parsePesosInput,
+  pesosToCents,
+  statusLabel,
+} from "@/lib/format";
 import type { LegalIdType } from "@/types/wompi";
 
 const PRESETS = [20000, 50000, 100000, 200000];
@@ -33,7 +39,7 @@ type SavedCard = {
   expiry: string;
 };
 
-type Step = "card" | "amount" | "result";
+type Step = "form" | "charging" | "result";
 
 function formatCardNumber(value: string) {
   return value
@@ -71,15 +77,13 @@ export function CheckoutForm() {
   const [accepted, setAccepted] = useState(false);
   const [acceptance, setAcceptance] = useState<Acceptance | null>(null);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<PayResult | null>(null);
   const [operatorId, setOperatorId] = useState("");
   const [cards, setCards] = useState<SavedCard[]>([]);
-  const [selectedId, setSelectedId] = useState("");
-  const [step, setStep] = useState<Step>("card");
+  const [activeCard, setActiveCard] = useState<SavedCard | null>(null);
+  const [step, setStep] = useState<Step>("form");
 
   const prettyAmount = useMemo(() => formatCop(form.amount), [form.amount]);
-  const selected = cards.find((card) => card.id === selectedId) ?? null;
 
   useEffect(() => {
     setOperatorId(readOperatorId());
@@ -104,163 +108,170 @@ export function CheckoutForm() {
     setCardNumber("");
     setExpiry("");
     setCvc("");
-    setStep("card");
+    setStep("form");
   }
 
-  function anotherPayment() {
-    setError("");
-    setResult(null);
-    setStep(cards.length ? "amount" : "card");
-  }
-
-  async function verifyCard(event: React.FormEvent) {
-    event.preventDefault();
-    setError("");
-    setLoading(true);
-    try {
-      if (form.fullName.length < 3) throw new Error("Ingresa el nombre del pagador.");
-      const [month, year] = expiry.split("/");
-      if (!month || !year || year.length !== 2) {
-        throw new Error("Revisa la fecha de la tarjeta (MM/AA).");
-      }
-      const response = await fetch("/api/cards/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          cardNumber,
-          cvc,
-          expMonth: month,
-          expYear: year,
-          cardHolder: form.fullName,
-        }),
-      });
-      const payload = await response.json().catch(() => null);
-      if (!response.ok) {
-        throw new Error((payload && payload.error) || "Wompi no aceptó la tarjeta.");
-      }
-      const saved: SavedCard = {
-        id: `card-${Date.now()}`,
-        brand: payload.brand || "Tarjeta",
-        lastFour: payload.lastFour || cardNumber.replace(/\D/g, "").slice(-4),
-        holder: payload.cardHolder || form.fullName,
-        number: cardNumber,
-        cvc,
-        expiry,
-      };
-      setCards((current) => [...current, saved]);
-      setSelectedId(saved.id);
-      setCardNumber("");
-      setExpiry("");
-      setCvc("");
-      setStep("amount");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo verificar la tarjeta.");
-    } finally {
-      setLoading(false);
+  async function chargeCard(card: SavedCard) {
+    const [month, year] = card.expiry.split("/");
+    const response = await fetch("/api/pay", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        amountPesos: form.amount,
+        fullName: form.fullName,
+        email: form.email,
+        phone: form.phone,
+        legalId: form.legalId,
+        legalIdType: form.legalIdType,
+        cardNumber: card.number,
+        cvc: card.cvc,
+        expMonth: month,
+        expYear: year,
+        installments: form.installments,
+        acceptedTerms: true,
+        performedBy: operatorId,
+      }),
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error((payload && payload.error) || "No se pudo cobrar la tarjeta.");
     }
-  }
 
-  async function onPay(event: React.FormEvent) {
-    event.preventDefault();
-    setError("");
-    setLoading(true);
-    try {
-      if (!selected) throw new Error("Elige o añade una tarjeta.");
-      if (!accepted) throw new Error("Acepta los términos para continuar.");
-      const [month, year] = selected.expiry.split("/");
-      if (!month || !year || year.length !== 2) {
-        throw new Error("Revisa la fecha de la tarjeta (MM/AA).");
-      }
+    let current = payload as PayResult;
+    setResult(current);
 
-      const response = await fetch("/api/pay", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          amountPesos: form.amount,
-          fullName: form.fullName,
-          email: form.email,
-          phone: form.phone,
-          legalId: form.legalId,
-          legalIdType: form.legalIdType,
-          cardNumber: selected.number,
-          cvc: selected.cvc,
-          expMonth: month,
-          expYear: year,
-          installments: form.installments,
-          acceptedTerms: true,
-          performedBy: operatorId,
-        }),
-      });
-      const payload = await response.json().catch(() => null);
-      if (!response.ok) {
-        const fallback =
-          response.status === 502
-            ? "Railway devolvió 502. Revisa Variables y vuelve a desplegar."
-            : "No se pudo cobrar la tarjeta.";
-        throw new Error((payload && payload.error) || fallback);
-      }
-
-      let current = payload as PayResult;
-      setResult(current);
-      setStep("result");
-
-      if (current.status === "PENDING" && current.id) {
-        for (let attempt = 0; attempt < 12; attempt += 1) {
-          await new Promise((resolve) => setTimeout(resolve, 2000));
-          const poll = await fetch(`/api/transactions/${encodeURIComponent(current.id)}`);
-          const latest = await poll.json();
-          if (poll.ok) {
-            current = {
-              id: latest.id,
-              reference: latest.reference,
-              status: latest.status,
-              amountInCents: latest.amountInCents,
-              brand: latest.brand,
-              lastFour: latest.lastFour,
-              reason: latest.reason,
-            };
-            setResult(current);
-            if (latest.status !== "PENDING") break;
-          }
+    if (current.status === "PENDING" && current.id) {
+      for (let attempt = 0; attempt < 12; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        const poll = await fetch(`/api/transactions/${encodeURIComponent(current.id)}`);
+        const latest = await poll.json();
+        if (poll.ok) {
+          current = {
+            id: latest.id,
+            reference: latest.reference,
+            status: latest.status,
+            amountInCents: latest.amountInCents,
+            brand: latest.brand,
+            lastFour: latest.lastFour,
+            reason: latest.reason,
+          };
+          setResult(current);
+          if (latest.status !== "PENDING") break;
         }
       }
+    }
+    return current;
+  }
+
+  async function addAndContinue(event: React.FormEvent) {
+    event.preventDefault();
+    setError("");
+
+    if (!accepted) {
+      setError("Acepta los términos para continuar.");
+      return;
+    }
+    const [month, year] = expiry.split("/");
+    if (!month || !year || year.length !== 2) {
+      setError("Revisa la fecha de la tarjeta (MM/AA).");
+      return;
+    }
+
+    const card: SavedCard = {
+      id: `card-${Date.now()}`,
+      brand: "Tarjeta",
+      lastFour: cardNumber.replace(/\D/g, "").slice(-4),
+      holder: form.fullName,
+      number: cardNumber,
+      cvc,
+      expiry,
+    };
+
+    setCards((current) => [...current, card]);
+    setActiveCard(card);
+    setResult(null);
+    setStep("charging");
+
+    try {
+      const current = await chargeCard(card);
+      setActiveCard((prev) =>
+        prev
+          ? {
+              ...prev,
+              brand: current.brand || prev.brand,
+              lastFour: current.lastFour || prev.lastFour,
+            }
+          : prev,
+      );
+      setStep("result");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo procesar el pago.");
-    } finally {
-      setLoading(false);
+      const message = err instanceof Error ? err.message : "No se pudo cobrar.";
+      setResult({
+        id: "",
+        reference: "",
+        status: "ERROR",
+        amountInCents: pesosToCents(form.amount),
+        brand: activeCard?.brand ?? null,
+        lastFour: cardNumber.replace(/\D/g, "").slice(-4) || null,
+        reason: {
+          title: "No cobró",
+          detail: message,
+          category: "otro",
+          code: null,
+          rawMessage: message,
+        },
+      });
+      setStep("result");
     }
   }
 
-  const terms = (
-    <label className="terms">
-      <input
-        type="checkbox"
-        checked={accepted}
-        onChange={(event) => setAccepted(event.target.checked)}
-        required
-      />
-      <span>
-        Acepto los{" "}
-        <a href={acceptance?.termsUrl || "https://wompi.com"} target="_blank" rel="noreferrer">
-          términos de Wompi
-        </a>{" "}
-        y el{" "}
-        <a href={acceptance?.personalDataUrl || "https://wompi.com"} target="_blank" rel="noreferrer">
-          tratamiento de datos
-        </a>
-        .
-      </span>
-    </label>
-  );
+  if (step === "charging") {
+    return (
+      <div className="panel status-card">
+        <div className="orb wait">
+          <span className="spinner" />
+        </div>
+        <p className="kicker">Suscripción</p>
+        <h2>Cobrando automáticamente</h2>
+        <p className="hint">
+          Se añadió la tarjeta y el cobro de {prettyAmount} ya está en Wompi. No cierres esta
+          pantalla.
+        </p>
+        <div className="meta">
+          <div>
+            <span>Monto</span>
+            <b>{prettyAmount}</b>
+          </div>
+          <div>
+            <span>Tarjeta</span>
+            <b>
+              {activeCard?.brand || "Tarjeta"}
+              {activeCard?.lastFour ? ` •••• ${activeCard.lastFour}` : ""}
+            </b>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
-  if (step === "result" && result && result.status !== "PENDING") {
-    const ok = result.status === "APPROVED";
+  if (step === "result" && result) {
+    const charged = result.status === "APPROVED";
+    const pending = result.status === "PENDING";
     return (
       <div className="panel">
-        <div className={`orb ${ok ? "ok" : "bad"}`}>{ok ? "✓" : "!"}</div>
-        <h2>{statusLabel(result.status)}</h2>
-        <p className="hint">{result.reason?.title}</p>
-        {!ok && result.reason ? (
+        <div className={`orb ${charged ? "ok" : pending ? "wait" : "bad"}`}>
+          {pending ? <span className="spinner" /> : charged ? "✓" : "!"}
+        </div>
+        <p className="kicker">Suscripción</p>
+        <h2>{charged ? "Sí cobró" : pending ? "Cobrando…" : "No cobró"}</h2>
+        <p className="hint">
+          {charged
+            ? "Wompi y el banco autorizaron el cobro."
+            : pending
+              ? "Sigue en proceso con el banco."
+              : result.reason?.title || "El cobro automático no pasó."}
+        </p>
+        {!charged && !pending && result.reason ? (
           <div className="reason-box">
             <span className={`reason-tag ${result.reason.category}`}>
               {categoryLabel(result.reason.category)}
@@ -282,23 +293,26 @@ export function CheckoutForm() {
             <span>Monto</span>
             <b>{formatCopFromCents(result.amountInCents)}</b>
           </div>
+          {result.reference ? (
+            <div>
+              <span>Referencia</span>
+              <b>{result.reference}</b>
+            </div>
+          ) : null}
           <div>
-            <span>Referencia</span>
-            <b>{result.reference}</b>
+            <span>Resultado</span>
+            <b>{statusLabel(result.status)}</b>
           </div>
           <div>
             <span>Tarjeta</span>
             <b>
-              {result.brand || selected?.brand || "Tarjeta"}
-              {result.lastFour || selected?.lastFour
-                ? ` •••• ${result.lastFour || selected?.lastFour}`
+              {result.brand || activeCard?.brand || "Tarjeta"}
+              {result.lastFour || activeCard?.lastFour
+                ? ` •••• ${result.lastFour || activeCard?.lastFour}`
                 : ""}
             </b>
           </div>
         </div>
-        <button className="pay" type="button" onClick={anotherPayment}>
-          Realizar otro pago
-        </button>
         <button className="ghost-block" type="button" onClick={startAddCard}>
           Añadir otra tarjeta
         </button>
@@ -306,95 +320,13 @@ export function CheckoutForm() {
     );
   }
 
-  if (step === "amount" && selected) {
-    return (
-      <form className="panel" onSubmit={onPay}>
-        <p className="kicker">Paso 2 · cobro</p>
-        <h2>Elige el monto</h2>
-        <p className="hint">La tarjeta ya fue verificada con Wompi. El cobro queda en el historial, aprobado o rechazado.</p>
-
-        <div className="saved-cards">
-          {cards.map((card) => (
-            <button
-              key={card.id}
-              type="button"
-              className={`saved-card ${card.id === selectedId ? "selected" : ""}`}
-              onClick={() => setSelectedId(card.id)}
-            >
-              <b>
-                {card.brand} •••• {card.lastFour}
-              </b>
-              <span>{card.holder}</span>
-            </button>
-          ))}
-        </div>
-
-        <div className="card-visual">
-          <small>
-            {selected.brand} •••• {selected.lastFour}
-          </small>
-          <div className="amount-display">{prettyAmount}</div>
-          <div>{selected.holder}</div>
-        </div>
-
-        <div className="quick">
-          {PRESETS.map((value) => (
-            <button key={value} type="button" onClick={() => patch("amount", value)}>
-              {formatCop(value)}
-            </button>
-          ))}
-        </div>
-
-        <div className="field">
-          <label htmlFor="amount">Valor en pesos colombianos</label>
-          <input
-            id="amount"
-            inputMode="numeric"
-            value={form.amount ? form.amount.toLocaleString("es-CO") : ""}
-            onChange={(event) => patch("amount", parsePesosInput(event.target.value))}
-            required
-          />
-          {form.amount >= 1_000_000 ? (
-            <p className="hint" style={{ margin: "6px 0 0" }}>
-              Wompi suele bloquear cobros de $1.000.000 o más en comercios de persona natural.
-            </p>
-          ) : null}
-        </div>
-
-        <div className="field">
-          <label htmlFor="installments">Cuotas</label>
-          <select
-            id="installments"
-            value={form.installments}
-            onChange={(event) => patch("installments", Number(event.target.value))}
-          >
-            {INSTALLMENTS.map((value) => (
-              <option key={value} value={value}>
-                {value === 1 ? "1 cuota" : `${value} cuotas`}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {terms}
-
-        <button className="pay" type="submit" disabled={loading}>
-          {loading ? "Procesando con Wompi…" : `Pagar ${prettyAmount}`}
-        </button>
-        {error ? <p className="error">{error}</p> : null}
-        <button className="ghost-block" type="button" onClick={startAddCard}>
-          Añadir otra tarjeta
-        </button>
-      </form>
-    );
-  }
-
   return (
-    <form className="panel" onSubmit={verifyCard}>
-      <p className="kicker">Paso 1 · tarjeta</p>
-      <h2>{cards.length ? "Añadir otra tarjeta" : "Verificar tarjeta"}</h2>
+    <form className="panel" onSubmit={addAndContinue}>
+      <p className="kicker">Pago con tarjeta</p>
+      <h2>Añadir tarjeta y cobrar</h2>
       <p className="hint">
-        Wompi comprueba número, fecha y CVC. Si está bien, después eliges el monto y cobras.
+        Ingresa la tarjeta y el monto. Al dar Añadir y continuar se cobra solo, y esta pantalla
+        dirá si cobró o no.
       </p>
 
       {cards.length ? (
@@ -409,6 +341,36 @@ export function CheckoutForm() {
           ))}
         </div>
       ) : null}
+
+      <div className="card-visual">
+        <small>Monto de la suscripción</small>
+        <div className="amount-display">{prettyAmount}</div>
+        <div>{form.fullName || "Nombre del tarjetahabiente"}</div>
+      </div>
+
+      <div className="quick">
+        {PRESETS.map((value) => (
+          <button key={value} type="button" onClick={() => patch("amount", value)}>
+            {formatCop(value)}
+          </button>
+        ))}
+      </div>
+
+      <div className="field">
+        <label htmlFor="amount">Monto a cobrar</label>
+        <input
+          id="amount"
+          inputMode="numeric"
+          value={form.amount ? form.amount.toLocaleString("es-CO") : ""}
+          onChange={(event) => patch("amount", parsePesosInput(event.target.value))}
+          required
+        />
+        {form.amount >= 1_000_000 ? (
+          <p className="hint" style={{ margin: "6px 0 0" }}>
+            Wompi suele bloquear cobros de $1.000.000 o más en comercios de persona natural.
+          </p>
+        ) : null}
+      </div>
 
       <div className="block">
         <h3>Datos del pagador</h3>
@@ -476,7 +438,7 @@ export function CheckoutForm() {
       </div>
 
       <div className="block">
-        <h3>Datos de la tarjeta</h3>
+        <h3>Tarjeta</h3>
         <div className="field">
           <label htmlFor="cardNumber">Número de tarjeta</label>
           <input
@@ -489,7 +451,7 @@ export function CheckoutForm() {
             required
           />
         </div>
-        <div className="row">
+        <div className="row three">
           <div className="field">
             <label htmlFor="expiry">Vence</label>
             <input
@@ -514,18 +476,47 @@ export function CheckoutForm() {
               required
             />
           </div>
+          <div className="field">
+            <label htmlFor="installments">Cuotas</label>
+            <select
+              id="installments"
+              value={form.installments}
+              onChange={(event) => patch("installments", Number(event.target.value))}
+            >
+              {INSTALLMENTS.map((value) => (
+                <option key={value} value={value}>
+                  {value === 1 ? "1 cuota" : `${value} cuotas`}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
 
-      <button className="pay" type="submit" disabled={loading}>
-        {loading ? "Verificando con Wompi…" : "Verificar tarjeta"}
+      <label className="terms">
+        <input
+          type="checkbox"
+          checked={accepted}
+          onChange={(event) => setAccepted(event.target.checked)}
+          required
+        />
+        <span>
+          Acepto los{" "}
+          <a href={acceptance?.termsUrl || "https://wompi.com"} target="_blank" rel="noreferrer">
+            términos de Wompi
+          </a>{" "}
+          y el{" "}
+          <a href={acceptance?.personalDataUrl || "https://wompi.com"} target="_blank" rel="noreferrer">
+            tratamiento de datos
+          </a>
+          .
+        </span>
+      </label>
+
+      <button className="pay" type="submit">
+        Añadir y continuar
       </button>
       {error ? <p className="error">{error}</p> : null}
-      {cards.length ? (
-        <button className="ghost-block" type="button" onClick={anotherPayment}>
-          Volver al cobro
-        </button>
-      ) : null}
     </form>
   );
 }
