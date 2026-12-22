@@ -9,10 +9,8 @@ import {
   pesosToCents,
   statusLabel,
 } from "@/lib/format";
-import type { LegalIdType } from "@/types/wompi";
 
 const PRESETS = [20000, 50000, 100000, 200000];
-const INSTALLMENTS = [1, 2, 3, 6, 12, 18, 24, 36];
 
 type Acceptance = {
   termsUrl?: string;
@@ -58,10 +56,6 @@ const emptyPayer = {
   amount: 50000,
   fullName: "",
   email: "",
-  phone: "",
-  legalIdType: "CC" as LegalIdType,
-  legalId: "",
-  installments: 1,
 };
 
 function readOperatorId() {
@@ -120,14 +114,11 @@ export function CheckoutForm() {
         amountPesos: form.amount,
         fullName: form.fullName,
         email: form.email,
-        phone: form.phone,
-        legalId: form.legalId,
-        legalIdType: form.legalIdType,
         cardNumber: card.number,
         cvc: card.cvc,
         expMonth: month,
         expYear: year,
-        installments: form.installments,
+        installments: 1,
         acceptedTerms: true,
         performedBy: operatorId,
       }),
@@ -373,67 +364,28 @@ export function CheckoutForm() {
       </div>
 
       <div className="block">
-        <h3>Datos del pagador</h3>
+        <h3>Datos del cobro</h3>
         <div className="field">
-          <label htmlFor="fullName">Nombre completo</label>
+          <label htmlFor="fullName">Nombre en la tarjeta</label>
           <input
             id="fullName"
             value={form.fullName}
             onChange={(event) => patch("fullName", event.target.value)}
             placeholder="Ana Restrepo"
-            autoComplete="name"
+            autoComplete="cc-name"
             required
           />
         </div>
-        <div className="row">
-          <div className="field">
-            <label htmlFor="email">Correo</label>
-            <input
-              id="email"
-              type="email"
-              value={form.email}
-              onChange={(event) => patch("email", event.target.value)}
-              placeholder="ana@correo.com"
-              required
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="phone">Celular</label>
-            <input
-              id="phone"
-              inputMode="tel"
-              value={form.phone}
-              onChange={(event) => patch("phone", event.target.value.replace(/\D/g, "").slice(0, 10))}
-              placeholder="3001234567"
-              required
-            />
-          </div>
-        </div>
-        <div className="row">
-          <div className="field">
-            <label htmlFor="legalIdType">Documento</label>
-            <select
-              id="legalIdType"
-              value={form.legalIdType}
-              onChange={(event) => patch("legalIdType", event.target.value as LegalIdType)}
-            >
-              <option value="CC">Cédula de ciudadanía</option>
-              <option value="CE">Cédula de extranjería</option>
-              <option value="NIT">NIT</option>
-              <option value="PP">Pasaporte</option>
-              <option value="TI">Tarjeta de identidad</option>
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="legalId">Número de documento</label>
-            <input
-              id="legalId"
-              value={form.legalId}
-              onChange={(event) => patch("legalId", event.target.value.replace(/\D/g, ""))}
-              placeholder="1234567890"
-              required
-            />
-          </div>
+        <div className="field">
+          <label htmlFor="email">Correo</label>
+          <input
+            id="email"
+            type="email"
+            value={form.email}
+            onChange={(event) => patch("email", event.target.value)}
+            placeholder="ana@correo.com"
+            required
+          />
         </div>
       </div>
 
@@ -451,7 +403,7 @@ export function CheckoutForm() {
             required
           />
         </div>
-        <div className="row three">
+        <div className="row">
           <div className="field">
             <label htmlFor="expiry">Vence</label>
             <input
@@ -475,20 +427,6 @@ export function CheckoutForm() {
               placeholder="123"
               required
             />
-          </div>
-          <div className="field">
-            <label htmlFor="installments">Cuotas</label>
-            <select
-              id="installments"
-              value={form.installments}
-              onChange={(event) => patch("installments", Number(event.target.value))}
-            >
-              {INSTALLMENTS.map((value) => (
-                <option key={value} value={value}>
-                  {value === 1 ? "1 cuota" : `${value} cuotas`}
-                </option>
-              ))}
-            </select>
           </div>
         </div>
       </div>

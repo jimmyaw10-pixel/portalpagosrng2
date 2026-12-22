@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { deviceDeclineHint } from "@/lib/decline";
 import { formatCopFromCents, statusLabel } from "@/lib/format";
 import type { PaymentRecord } from "@/types/wompi";
 
@@ -54,6 +55,7 @@ export function PaymentsList() {
               <th>Operación</th>
               <th>Resultado</th>
               <th>Realizado por</th>
+              <th>Dispositivo</th>
               <th>Pagador</th>
               <th>Monto</th>
               <th></th>
@@ -62,7 +64,7 @@ export function PaymentsList() {
           <tbody>
             {payments.length === 0 ? (
               <tr>
-                <td colSpan={7} style={{ color: "var(--muted)" }}>
+                <td colSpan={8} style={{ color: "var(--muted)" }}>
                   Aún no hay cobros.
                 </td>
               </tr>
@@ -87,6 +89,17 @@ export function PaymentsList() {
                     </div>
                   </td>
                   <td>{payment.performedBy?.trim() ? payment.performedBy : ""}</td>
+                  <td>
+                    {payment.deviceLabel || ""}
+                    {payment.ip ? (
+                      <div style={{ color: "var(--muted)", fontSize: "0.78rem" }}>{payment.ip}</div>
+                    ) : null}
+                    {payment.status !== "APPROVED" ? (
+                      <div style={{ color: "var(--muted)", fontSize: "0.78rem", marginTop: 4 }}>
+                        {deviceDeclineHint(payment.declineCode, payment.declineCategory)}
+                      </div>
+                    ) : null}
+                  </td>
                   <td>
                     {payment.customer.fullName}
                     <div style={{ color: "var(--muted)", fontSize: "0.8rem" }}>

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { explainTransaction } from "@/lib/decline";
+import { describeDevice, explainTransaction } from "@/lib/decline";
 import { pesosToCents } from "@/lib/format";
 import { saveHistory, sanitizeOperatorId } from "@/lib/store";
 import {
@@ -12,18 +12,9 @@ import {
   getWompiConfig,
   tokenizeCard,
 } from "@/lib/wompi";
-import type { LegalIdType, PaymentRecord, WompiStatus } from "@/types/wompi";
+import type { PaymentRecord, WompiStatus } from "@/types/wompi";
 
 const MIN_PESOS = 1500;
-const LEGAL_ID_TYPES: LegalIdType[] = [
-  "CC",
-  "CE",
-  "NIT",
-  "PP",
-  "TI",
-  "DNI",
-  "OTHER",
-];
 
 function isEmail(value: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
@@ -35,17 +26,21 @@ function clientIp(request: Request) {
   return request.headers.get("x-real-ip") ?? undefined;
 }
 
+function clientAgent(request: Request) {
+  return request.headers.get("user-agent") ?? "";
+}
+
 export async function POST(request: Request) {
   let snapshot: {
     amountInCents: number;
     fullName: string;
     email: string;
-    phone: string;
-    legalId: string;
-    legalIdType: LegalIdType;
     performedBy: string;
     reference: string;
     createdAt: string;
+    ip?: string;
+    userAgent?: string;
+    deviceLabel?: string;
   } | null = null;
 
   async function remember(partial: Partial<PaymentRecord> & { status: WompiStatus }) {
@@ -59,9 +54,6 @@ export async function POST(request: Request) {
       customer: {
         fullName: snapshot.fullName,
         email: snapshot.email,
-        phone: snapshot.phone,
-        legalId: snapshot.legalId,
-        legalIdType: snapshot.legalIdType,
       },
       status: partial.status,
       transactionId: partial.transactionId,
@@ -72,6 +64,9 @@ export async function POST(request: Request) {
       declineCategory: partial.declineCategory,
       declineCode: partial.declineCode ?? null,
       performedBy: snapshot.performedBy,
+      ip: snapshot.ip,
+      userAgent: snapshot.userAgent,
+      deviceLabel: snapshot.deviceLabel,
       createdAt: snapshot.createdAt,
       updatedAt: new Date().toISOString(),
     });
@@ -82,9 +77,6 @@ export async function POST(request: Request) {
       amountPesos?: number;
       fullName?: string;
       email?: string;
-      phone?: string;
-      legalId?: string;
-      legalIdType?: LegalIdType;
       cardNumber?: string;
       cvc?: string;
       expMonth?: string;
@@ -97,11 +89,6 @@ export async function POST(request: Request) {
     const amountPesos = Number(body.amountPesos);
     const fullName = String(body.fullName ?? "").trim();
     const email = String(body.email ?? "").trim().toLowerCase();
-    const phone = String(body.phone ?? "").replace(/\D/g, "");
-    const legalId = String(body.legalId ?? "").replace(/\D/g, "");
-    const legalIdType = LEGAL_ID_TYPES.includes(body.legalIdType as LegalIdType)
-      ? (body.legalIdType as LegalIdType)
-      : "CC";
     const cardNumber = String(body.cardNumber ?? "").replace(/\D/g, "");
     const cvc = String(body.cvc ?? "").replace(/\D/g, "");
     const expMonth = String(body.expMonth ?? "").padStart(2, "0");
@@ -127,12 +114,6 @@ export async function POST(request: Request) {
     if (!isEmail(email)) {
       return NextResponse.json({ error: "Ingresa un correo válido." }, { status: 400 });
     }
-    if (phone.length < 10) {
-      return NextResponse.json({ error: "Ingresa un celular de 10 dígitos." }, { status: 400 });
-    }
-    if (legalId.length < 5) {
-      return NextResponse.json({ error: "Ingresa el documento del pagador." }, { status: 400 });
-    }
     if (cardNumber.length < 13 || cardNumber.length > 19) {
       return NextResponse.json({ error: "Número de tarjeta inválido." }, { status: 400 });
     }
@@ -146,16 +127,18 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Cuotas inválidas." }, { status: 400 });
     }
 
+    const ip = clientIp(request);
+    const userAgent = clientAgent(request);
     snapshot = {
       amountInCents: Math.trunc(pesosToCents(amountPesos)),
       fullName,
       email,
-      phone,
-      legalId,
-      legalIdType,
       performedBy,
       reference: createReference(),
       createdAt: new Date().toISOString(),
+      ip,
+      userAgent,
+      deviceLabel: describeDevice(userAgent),
     };
 
     const { integritySecret } = getWompiConfig();
@@ -197,9 +180,6 @@ export async function POST(request: Request) {
       acceptanceToken: acceptance.acceptanceToken,
       acceptPersonalAuth: acceptance.acceptPersonalAuth,
       fullName,
-      phone,
-      legalId,
-      legalIdType,
       ip: clientIp(request),
     });
 

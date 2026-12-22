@@ -12,9 +12,6 @@ export type CheckoutPayload = {
   description?: string;
   fullName: string;
   email: string;
-  phone: string;
-  legalId: string;
-  legalIdType: LegalIdType;
 };
 
 export type PaymentRecord = {
@@ -39,6 +36,9 @@ export type PaymentRecord = {
   declineCode?: string | null;
   performedBy?: string;
   operation?: string;
+  ip?: string;
+  userAgent?: string;
+  deviceLabel?: string;
   createdAt: string;
   updatedAt: string;
 };

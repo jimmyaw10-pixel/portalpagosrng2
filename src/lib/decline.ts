@@ -145,7 +145,7 @@ const PROCESSOR_CODES: Record<string, Mapped> = {
   R3: m("Todas las autorizaciones revocadas", "El banco canceló los cobros automáticos de esta tarjeta.", "banco"),
   WS01: m(
     "Wompi bloqueó el cobro por seguridad",
-    "Código WS01: el antifraude o el tope del comercio tumbó el pago. En persona natural los cobros altos (cerca de $1.000.000 o más) suelen caer aquí aunque la tarjeta esté bien. Pide a Wompi subir el tope por transacción y el diario, o cobra un monto menor mientras tanto.",
+    "Código WS01: Wompi cortó el pago ANTES de que el banco revisara el saldo. Por eso no sale “fondos insuficientes” (51): el emisor ni siquiera vio el cobro. Suele pasar con montos altos, tope del comercio o muchos intentos. Pide a Wompi subir el tope o cobra un monto menor.",
     "fraude",
   ),
   WS02: m(
@@ -361,6 +361,26 @@ export function codeLabel(code: string | null | undefined) {
   if (!code) return "Código";
   if (code.startsWith("WS")) return "Código Wompi";
   return "Código del banco";
+}
+
+export function describeDevice(userAgent: string | undefined) {
+  const ua = (userAgent ?? "").toLowerCase();
+  if (/iphone|ipad|ipod/.test(ua)) return "iPhone / iPad";
+  if (/android/.test(ua)) return "Android";
+  if (/windows/.test(ua)) return "Windows";
+  if (/mac os|macintosh/.test(ua)) return "Mac";
+  if (/linux/.test(ua)) return "Linux";
+  return userAgent ? "Navegador" : "";
+}
+
+export function deviceDeclineHint(code: string | null | undefined, category?: string) {
+  if (code === "1A" || code === "65" || category === "threeds") {
+    return "El banco pidió 3DS (SMS o app). Eso pasa en el celular del dueño de la tarjeta, no porque este dispositivo esté dañado.";
+  }
+  if (code === "WS01" || code === "WS02" || category === "fraude") {
+    return "Wompi cortó por riesgo (monto, IP, muchos intentos). No hay un dato que diga “fue este celular/PC”.";
+  }
+  return "";
 }
 
 export function isFinalStatus(status: WompiStatus | string) {

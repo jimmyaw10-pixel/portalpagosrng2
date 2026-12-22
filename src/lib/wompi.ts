@@ -302,7 +302,7 @@ export async function createCardTransaction(input: {
   acceptanceToken: string;
   acceptPersonalAuth: string;
   fullName: string;
-  phone: string;
+  phone?: string;
   legalId?: string;
   legalIdType?: string;
   ip?: string;
@@ -324,7 +324,7 @@ export async function createCardTransaction(input: {
     accept_personal_auth: input.acceptPersonalAuth,
     customer_data: {
       full_name: input.fullName,
-      phone_number: input.phone,
+      ...(input.phone ? { phone_number: input.phone } : {}),
       ...(input.legalId
         ? { legal_id: input.legalId, legal_id_type: input.legalIdType }
         : {}),
